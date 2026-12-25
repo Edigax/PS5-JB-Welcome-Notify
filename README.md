@@ -71,9 +71,11 @@ PS5-JB-Welcome-Notify/
 │   ├── media/preview.png        # Notification sequence preview
 │   └── workflows/release.yml    # Automated PS5 ELF release workflow
 ├── assets/icon.svg              # Project vector icon
+├── include/dds_png.h            # Pure-C DDS avatar to PNG decoder header
 ├── include/notify.h             # Timing constants & Sony stub declarations
-├── include/profile_icon.h       # Embedded smiling profile icon PNG fallback
-├── src/main.c                   # User lookup, avatar probe & sequential toast dispatcher
+├── include/profile_icon.h       # Embedded rounded smiling profile PNG fallback
+├── src/dds_png.c                # Uncompressed/DXT1-DXT5 DDS to PNG converter
+├── src/main.c                   # User/NpAccountId lookup, avatar probe & toast dispatcher
 ├── LICENSE                      # MIT License
 ├── Makefile                     # PS5 Payload SDK build rules
 └── README.md
