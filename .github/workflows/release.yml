@@ -1,0 +1,99 @@
+name: Release PS5-JB-Welcome-Notify
+
+on:
+  push:
+    tags:
+      - 'ps5-jb-welcome-notify-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. ps5-jb-welcome-notify-v1.0.0)'
+        required: true
+        default: 'ps5-jb-welcome-notify-v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine tag and version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            VER=$(awk -F'"' '/#define WELCOME_NOTIFIER_VERSION / {print $2}' include/notify.h | tr -d '\r')
+            TAG="ps5-jb-welcome-notify-v${VER}"
+          fi
+          VERSION="${TAG#ps5-jb-welcome-notify-v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install toolchain dependencies & PS5 Payload SDK
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang-18 lld-18 llvm-18 make curl unzip ca-certificates python3
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++
+          sudo ln -sf /usr/bin/ld.lld-18 /usr/local/bin/ld.lld
+
+          SDK_URL="$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+            https://api.github.com/repos/ps5-payload-dev/sdk/releases/latest | \
+            python3 -c "import sys,json; d=json.load(sys.stdin); print(next(a['browser_download_url'] for a in d['assets'] if a['name']=='ps5-payload-sdk.zip'))")"
+          curl -fsSL -o /tmp/ps5-payload-sdk.zip "$SDK_URL"
+          sudo mkdir -p /opt
+          sudo unzip -q -o /tmp/ps5-payload-sdk.zip -d /opt
+          sudo chown -R "$(id -u):$(id -g)" /opt/ps5-payload-sdk
+          echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> "$GITHUB_ENV"
+          echo "/opt/ps5-payload-sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Build PS5-JB-Welcome-Notify ELF
+        id: build
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          ELF="ps5-jb-welcome-notify-v${VERSION}.elf"
+          make clean all
+          cp PS5-JB-Welcome-Notify.elf "$ELF"
+          test -s "$ELF"
+          sha256sum "$ELF" > sha256sums.txt
+          echo "elf=${ELF}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ELF: ${{ steps.build.outputs.elf }}
+        run: |
+          for OLD in $(gh release list --limit 50 --json tagName --jq '.[].tagName'); do
+            if [ "$OLD" != "$TAG" ]; then
+              gh release delete "$OLD" --yes --cleanup-tag || true
+            fi
+          done
+          python3 - <<PY
+          import os, pathlib
+          tag = os.environ["TAG"]
+          elf = os.environ["ELF"]
+          notes = f"""> **Testing Disclaimer:** Please test carefully before relying on new builds on your console.
+
+          ## PS5-JB-Welcome-Notify {tag}
+
+          Lightweight PS5 payload displaying a sequential pair of native Downloads-style toast notifications greeting the active local PS5 user after jailbreak.
+
+          ### Downloads
+          - `{elf}` &mdash; Compiled PS5 ELF payload (send via `elfldr` port `9021` or Payload Manager)
+          - `sha256sums.txt` &mdash; SHA-256 checksum
+          """
+          pathlib.Path("release_notes.md").write_text("\n".join(line[10:] if line.startswith("          ") else line for line in notes.splitlines()) + "\n")
+          PY
+          gh release delete "$TAG" --yes || true
+          gh release create "$TAG" "$ELF" sha256sums.txt \
+            --title "$TAG" --notes-file release_notes.md

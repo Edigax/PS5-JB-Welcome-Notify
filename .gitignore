@@ -1,0 +1,8 @@
+*.elf
+*.o
+*.bin
+.DS_Store
+Thumbs.db
+sha256sums.txt
+release_notes.md
+ps5-jb-welcome-notify-v*.elf
