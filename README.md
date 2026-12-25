@@ -13,8 +13,8 @@
 
 <p align="center">
   <a href="https://github.com/Edigax/PS5-JB-Welcome-Notify/releases/latest"><img src="https://img.shields.io/github/v/release/Edigax/PS5-JB-Welcome-Notify?style=flat-square&color=155DFC" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/Firmware-All_PS5_Firmwares-22C55E?style=flat-square" alt="All PS5 Firmwares" />
   <img src="https://img.shields.io/badge/Style-Downloads_Toast-38BDF8?style=flat-square" alt="Downloads Style Toast" />
-  <img src="https://img.shields.io/badge/SDK-ps5--payload--sdk-22C55E?style=flat-square" alt="PS5 Payload SDK" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
 </p>
 
@@ -24,6 +24,8 @@
 </p>
 
 ## Overview
+
+- **Firmware Support:** **All jailbroken PS5 firmwares** (no minimum firmware requirement — dynamically links against standard Sony `libSceNotification` and `libSceUserService` system libraries via `elfldr`, with no hardcoded firmware offsets).
 
 Instead of plain debug notifications (`sceKernelSendNotificationRequest`), **PS5-JB-Welcome-Notify** calls **`libSceNotification`** (`sceNotificationSend`) with PS5's native `InteractiveToastTemplateB` (`Downloads` channel) and **`libSceUserService`** to automatically resolve the signed-in console profile:
 
