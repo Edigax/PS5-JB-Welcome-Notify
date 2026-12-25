@@ -4,26 +4,20 @@
  * greeting the active local user after jailbreak.
  */
 
-#include <dirent.h>
-#include <inttypes.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
-#include "dds_png.h"
 #include "notify.h"
 #include "profile_icon.h"
 
 /**
- * Resolve the currently signed-in PS5 foreground (or initial) user ID,
- * 64-bit NpAccountId (when available), and display name via libSceUserService.
+ * Resolve the currently signed-in PS5 foreground (or initial) user ID
+ * and display name via libSceUserService.
  */
-static void resolve_active_user(int *out_user_id, uint64_t *out_account_id,
-                                char *out_name, size_t name_cap) {
+static void resolve_active_user(int *out_user_id, char *out_name, size_t name_cap) {
     int user_id = SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM;
-    uint64_t account_id = 0;
     int prio = 700;
     int init_rc = sceUserServiceInitialize(&prio);
     int resolved = 0;
@@ -39,189 +33,40 @@ static void resolve_active_user(int *out_user_id, uint64_t *out_account_id,
         if (sceUserServiceGetUserName(user_id, out_name, name_cap) != 0 || out_name[0] == '\0') {
             snprintf(out_name, name_cap, "User");
         }
-        if (sceUserServiceGetNpAccountId(user_id, &account_id) != 0 || account_id == 0) {
-            sceUserServiceGetNpOfflineAccountId(user_id, &account_id);
-        }
         *out_user_id = user_id;
-        *out_account_id = account_id;
     } else {
         *out_user_id = SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM;
-        *out_account_id = 0;
         snprintf(out_name, name_cap, "User");
     }
 
+    /* Only terminate UserService if this payload initialized it (0 == success). */
     if (init_rc == 0) {
         sceUserServiceTerminate();
     }
 }
 
-static int stage_writable_path(const char *filename, char *out_path, size_t cap,
-                               FILE **out_fp) {
-    static const char *const dirs[] = { "/user/data", "/data" };
-    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
-        snprintf(out_path, cap, "%s/%s", dirs[i], filename);
-        FILE *fp = fopen(out_path, "wb");
-        if (fp != NULL) {
-            *out_fp = fp;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int copy_png_to_staging(const char *src_path, char *out_path, size_t cap) {
-    FILE *src = fopen(src_path, "rb");
-    FILE *dst = NULL;
-    uint8_t buf[4096];
-    size_t n;
-    int ok = 1;
-
-    if (!src) {
-        return 0;
-    }
-    if (!stage_writable_path("ps5jb_profile.png", out_path, cap, &dst)) {
-        fclose(src);
-        return 0;
-    }
-
-    while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
-        if (fwrite(buf, 1, n, dst) != n) {
-            ok = 0;
-            break;
-        }
-    }
-    fclose(dst);
-    fclose(src);
-    return (ok && access(out_path, R_OK) == 0) ? 1 : 0;
-}
-
-static int stage_dds_to_png(const char *dds_path, char *out_path, size_t cap) {
+/**
+ * Write the embedded rounded smiling profile icon PNG to writable PS5 storage.
+ */
+static int write_profile_icon(char *out_path, size_t cap) {
     static const char *const targets[] = {
-        "/user/data/ps5jb_profile.png",
-        "/data/ps5jb_profile.png"
+        "/user/data/ps5jb_welcome_icon.png",
+        "/data/ps5jb_welcome_icon.png"
     };
+
     for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
-        if (dds_convert_file_to_png(dds_path, targets[i]) == 0 &&
-            access(targets[i], R_OK) == 0) {
-            snprintf(out_path, cap, "%s", targets[i]);
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int check_avatar_dir(const char *dir_path, char *out_path, size_t cap) {
-    static const char *const png_names[] = {
-        "avatar.png",
-        "avatar440.png",
-        "avatar260.png",
-        "avatar128.png"
-    };
-    static const char *const dds_names[] = {
-        "avatar260.dds",
-        "avatar440.dds",
-        "avatar128.dds",
-        "avatar64.dds"
-    };
-    char candidate[320];
-
-    for (size_t i = 0; i < sizeof(png_names) / sizeof(png_names[0]); i++) {
-        snprintf(candidate, sizeof(candidate), "%s/%s", dir_path, png_names[i]);
-        if (access(candidate, R_OK) == 0 &&
-            copy_png_to_staging(candidate, out_path, cap)) {
-            return 1;
-        }
-    }
-
-    for (size_t i = 0; i < sizeof(dds_names) / sizeof(dds_names[0]); i++) {
-        snprintf(candidate, sizeof(candidate), "%s/%s", dir_path, dds_names[i]);
-        if (access(candidate, R_OK) == 0 &&
-            stage_dds_to_png(candidate, out_path, cap)) {
-            return 1;
-        }
-    }
-
-    return 0;
-}
-
-/**
- * Probe cached PS5 profile pictures by 64-bit NpAccountId, 32-bit local
- * userId, and directory scan, converting DDS textures to PNG into /user/data.
- */
-static int resolve_user_avatar(int user_id, uint64_t account_id,
-                               char *out_path, size_t cap) {
-    static const char *const acct_formats[] = {
-        "/system_data/priv/cache/profile/0x%016" PRIX64,
-        "/system_data/priv/cache/profile/0x%016" PRIx64,
-        "/system_data/priv/cache/profile/%016" PRIX64,
-        "/system_data/priv/cache/profile/%016" PRIx64,
-        "/system_data/priv/cache/profile/0x%" PRIX64,
-        "/system_data/priv/cache/profile/0x%" PRIx64,
-        "/system_data/priv/cache/profile/%" PRIX64,
-        "/system_data/priv/cache/profile/%" PRIx64
-    };
-    static const char *const uid_formats[] = {
-        "/system_data/priv/cache/profile/0x%08X",
-        "/system_data/priv/cache/profile/0x%08x",
-        "/system_data/priv/cache/profile/%08X",
-        "/system_data/priv/cache/profile/%08x",
-        "/user/home/%08x",
-        "/user/home/%08X"
-    };
-    char candidate_dir[256];
-    DIR *dir;
-
-    if (account_id != 0) {
-        for (size_t i = 0; i < sizeof(acct_formats) / sizeof(acct_formats[0]); i++) {
-            snprintf(candidate_dir, sizeof(candidate_dir), acct_formats[i], account_id);
-            if (check_avatar_dir(candidate_dir, out_path, cap)) {
+        FILE *fp = fopen(targets[i], "wb");
+        if (fp != NULL) {
+            size_t written = fwrite(kDefaultProfileIconPng, 1,
+                                    sizeof(kDefaultProfileIconPng), fp);
+            fclose(fp);
+            if (written == sizeof(kDefaultProfileIconPng) && access(targets[i], R_OK) == 0) {
+                snprintf(out_path, cap, "%s", targets[i]);
                 return 1;
             }
         }
     }
-
-    if (user_id > 0 && user_id != SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM) {
-        for (size_t i = 0; i < sizeof(uid_formats) / sizeof(uid_formats[0]); i++) {
-            snprintf(candidate_dir, sizeof(candidate_dir), uid_formats[i], (unsigned int)user_id);
-            if (check_avatar_dir(candidate_dir, out_path, cap)) {
-                return 1;
-            }
-        }
-    }
-
-    dir = opendir("/system_data/priv/cache/profile");
-    if (dir != NULL) {
-        struct dirent *entry;
-        while ((entry = readdir(dir)) != NULL) {
-            if (entry->d_name[0] == '.') {
-                continue;
-            }
-            snprintf(candidate_dir, sizeof(candidate_dir),
-                     "/system_data/priv/cache/profile/%s", entry->d_name);
-            if (check_avatar_dir(candidate_dir, out_path, cap)) {
-                closedir(dir);
-                return 1;
-            }
-        }
-        closedir(dir);
-    }
-
     return 0;
-}
-
-/**
- * Stage the embedded rounded-corner smiling profile icon PNG to writable PS5
- * storage as a clean fallback when no profile avatar exists on disk.
- */
-static int write_fallback_profile_icon(char *out_path, size_t cap) {
-    FILE *fp = NULL;
-    if (!stage_writable_path("ps5jb_welcome_icon.png", out_path, cap, &fp)) {
-        return 0;
-    }
-    size_t written = fwrite(kDefaultProfileIconPng, 1,
-                            sizeof(kDefaultProfileIconPng), fp);
-    fclose(fp);
-    return (written == sizeof(kDefaultProfileIconPng) && access(out_path, R_OK) == 0) ? 1 : 0;
 }
 
 static void json_escape(const char *src, char *dst, size_t cap) {
@@ -316,7 +161,6 @@ static int send_toast(int user_id, const char *icon_path,
 
 int main(void) {
     int user_id = SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM;
-    uint64_t account_id = 0;
     char username[SCE_USER_SERVICE_MAX_USER_NAME_LENGTH + 1];
     char icon_path[256];
     char welcome_line[96];
@@ -327,11 +171,8 @@ int main(void) {
     int rc1;
     int rc2;
 
-    resolve_active_user(&user_id, &account_id, username, sizeof(username));
-    has_icon = resolve_user_avatar(user_id, account_id, icon_path, sizeof(icon_path));
-    if (!has_icon) {
-        has_icon = write_fallback_profile_icon(icon_path, sizeof(icon_path));
-    }
+    resolve_active_user(&user_id, username, sizeof(username));
+    has_icon = write_profile_icon(icon_path, sizeof(icon_path));
 
     snprintf(welcome_line, sizeof(welcome_line), "Welcome, %s!", username);
     snprintf(id1, sizeof(id1), "ps5jb_welcome_1_%ld", ts);

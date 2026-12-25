@@ -2,7 +2,6 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
 
 #define WELCOME_NOTIFIER_VERSION "1.0.0"
 
@@ -26,5 +25,3 @@ int sceUserServiceTerminate(void);
 int sceUserServiceGetForegroundUser(int *userId);
 int sceUserServiceGetInitialUser(int *userId);
 int sceUserServiceGetUserName(int userId, char *userName, size_t size);
-int sceUserServiceGetNpAccountId(int userId, uint64_t *accountId);
-int sceUserServiceGetNpOfflineAccountId(int userId, uint64_t *accountId);

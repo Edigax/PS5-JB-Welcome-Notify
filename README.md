@@ -32,7 +32,7 @@ Instead of plain debug notifications (`sceKernelSendNotificationRequest`), **PS5
 1. **Startup Delay (`5s`):** Waits 5 seconds after payload launch so the toast appears cleanly after jailbreak/autoloader transitions settle.
 2. **Toast 1 — Personalized Greeting (`t + 5s`):**
    - **Header:** `Your PS5 Is Successfully Jailbroken`
-   - **Message:** `Welcome, <Username>!` *(auto-detected from the active PS5 profile, with profile avatar lookup)*
+   - **Message:** `Welcome, <Username>!` *(auto-detected from the active PS5 profile)*
 3. **Toast 2 — Status Banner (`t + 9s`):**
    - **Header:** `PS5 Jailbreak Enabled`
    - **Message:** `Play Has No Limits Now`
@@ -71,11 +71,9 @@ PS5-JB-Welcome-Notify/
 │   ├── media/preview.png        # Notification sequence preview
 │   └── workflows/release.yml    # Automated PS5 ELF release workflow
 ├── assets/icon.svg              # Project vector icon
-├── include/dds_png.h            # Pure-C DDS avatar to PNG decoder header
 ├── include/notify.h             # Timing constants & Sony stub declarations
-├── include/profile_icon.h       # Embedded rounded smiling profile PNG fallback
-├── src/dds_png.c                # Uncompressed/DXT1-DXT5 DDS to PNG converter
-├── src/main.c                   # User/NpAccountId lookup, avatar probe & toast dispatcher
+├── include/profile_icon.h       # Embedded rounded smiling profile PNG icon
+├── src/main.c                   # Active user lookup & sequential toast dispatcher
 ├── LICENSE                      # MIT License
 ├── Makefile                     # PS5 Payload SDK build rules
 └── README.md
