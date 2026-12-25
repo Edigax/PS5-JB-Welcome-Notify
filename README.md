@@ -72,6 +72,7 @@ PS5-JB-Welcome-Notify/
 │   └── workflows/release.yml    # Automated PS5 ELF release workflow
 ├── assets/icon.svg              # Project vector icon
 ├── include/notify.h             # Timing constants & Sony stub declarations
+├── include/profile_icon.h       # Embedded smiling profile icon PNG fallback
 ├── src/main.c                   # User lookup, avatar probe & sequential toast dispatcher
 ├── LICENSE                      # MIT License
 ├── Makefile                     # PS5 Payload SDK build rules

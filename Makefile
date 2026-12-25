@@ -20,7 +20,7 @@ LDFLAGS := -lSceNotification -lSceUserService
 
 all: $(ELF)
 
-$(ELF): src/main.c include/notify.h
+$(ELF): src/main.c include/notify.h include/profile_icon.h
 	$(CC) $(CFLAGS) -o $@ src/main.c $(LDFLAGS)
 
 clean:

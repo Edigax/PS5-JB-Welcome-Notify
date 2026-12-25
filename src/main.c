@@ -4,12 +4,14 @@
  * greeting the active local user after jailbreak.
  */
 
+#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "notify.h"
+#include "profile_icon.h"
 
 /**
  * Resolve the currently signed-in PS5 foreground (or initial) user ID
@@ -44,27 +46,88 @@ static void resolve_active_user(int *out_user_id, char *out_name, size_t name_ca
     }
 }
 
-/**
- * Probe standard PS5 user avatar cache paths for a readable PNG.
- * Returns 1 and writes out_path when found, 0 otherwise.
- */
-static int resolve_user_avatar(int user_id, char *out_path, size_t cap) {
-    static const char *const patterns[] = {
-        "/system_data/priv/cache/profile/0x%08x/avatar.png",
-        "/system_data/priv/cache/profile/%08x/avatar.png",
-        "/system_data/priv/cache/profile/0x%08x/avatar260.png",
-        "/system_data/priv/cache/profile/%08x/avatar260.png",
-        "/user/home/%08x/avatar.png"
+static int check_avatar_dir(const char *dir_path, char *out_path, size_t cap) {
+    static const char *const filenames[] = {
+        "avatar.png",
+        "avatar440.png",
+        "avatar260.png",
+        "avatar128.png"
     };
 
-    if (user_id <= 0 || user_id == SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM) {
-        return 0;
-    }
-
-    for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++) {
-        snprintf(out_path, cap, patterns[i], (unsigned int)user_id);
+    for (size_t i = 0; i < sizeof(filenames) / sizeof(filenames[0]); i++) {
+        snprintf(out_path, cap, "%s/%s", dir_path, filenames[i]);
         if (access(out_path, R_OK) == 0) {
             return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Probe standard PS5 user avatar cache paths (uppercase/lowercase hex and
+ * directory scan) for a readable PNG. Returns 1 when found, 0 otherwise.
+ */
+static int resolve_user_avatar(int user_id, char *out_path, size_t cap) {
+    static const char *const dir_formats[] = {
+        "/system_data/priv/cache/profile/0x%08X",
+        "/system_data/priv/cache/profile/%08X",
+        "/system_data/priv/cache/profile/0x%08x",
+        "/system_data/priv/cache/profile/%08x",
+        "/user/home/%08x",
+        "/user/home/%08X"
+    };
+    char candidate_dir[256];
+    DIR *dir;
+
+    if (user_id > 0 && user_id != SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM) {
+        for (size_t i = 0; i < sizeof(dir_formats) / sizeof(dir_formats[0]); i++) {
+            snprintf(candidate_dir, sizeof(candidate_dir), dir_formats[i], (unsigned int)user_id);
+            if (check_avatar_dir(candidate_dir, out_path, cap)) {
+                return 1;
+            }
+        }
+    }
+
+    dir = opendir("/system_data/priv/cache/profile");
+    if (dir != NULL) {
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL) {
+            if (entry->d_name[0] == '.') {
+                continue;
+            }
+            snprintf(candidate_dir, sizeof(candidate_dir),
+                     "/system_data/priv/cache/profile/%s", entry->d_name);
+            if (check_avatar_dir(candidate_dir, out_path, cap)) {
+                closedir(dir);
+                return 1;
+            }
+        }
+        closedir(dir);
+    }
+
+    return 0;
+}
+
+/**
+ * Stage the embedded smiling profile icon PNG to writable PS5 storage so
+ * offline/non-PSN profiles never fall back to the generic download icon.
+ */
+static int write_fallback_profile_icon(char *out_path, size_t cap) {
+    static const char *const targets[] = {
+        "/user/data/ps5jb_welcome_icon.png",
+        "/data/ps5jb_welcome_icon.png"
+    };
+
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+        FILE *fp = fopen(targets[i], "wb");
+        if (fp != NULL) {
+            size_t written = fwrite(kDefaultProfileIconPng, 1,
+                                    sizeof(kDefaultProfileIconPng), fp);
+            fclose(fp);
+            if (written == sizeof(kDefaultProfileIconPng) && access(targets[i], R_OK) == 0) {
+                snprintf(out_path, cap, "%s", targets[i]);
+                return 1;
+            }
         }
     }
     return 0;
@@ -111,12 +174,12 @@ static void format_utc_iso8601(char *buf, size_t cap) {
  * Dispatch a Downloads-style InteractiveToastTemplateB notification via
  * libSceNotification (sceNotificationSend).
  */
-static int send_toast(int user_id, const char *avatar_path,
+static int send_toast(int user_id, const char *icon_path,
                       const char *top_line, const char *bottom_line,
                       const char *notif_id) {
     char esc_top[256];
     char esc_bottom[256];
-    char esc_avatar[512];
+    char esc_icon[512];
     char timestamp[40];
     char icon_json[640];
     char payload[2560];
@@ -125,11 +188,11 @@ static int send_toast(int user_id, const char *avatar_path,
     json_escape(bottom_line, esc_bottom, sizeof(esc_bottom));
     format_utc_iso8601(timestamp, sizeof(timestamp));
 
-    if (avatar_path && avatar_path[0] != '\0') {
-        json_escape(avatar_path, esc_avatar, sizeof(esc_avatar));
+    if (icon_path && icon_path[0] != '\0') {
+        json_escape(icon_path, esc_icon, sizeof(esc_icon));
         snprintf(icon_json, sizeof(icon_json),
                  "\"type\": \"Url\", \"parameters\": { \"url\": \"%s\" }",
-                 esc_avatar);
+                 esc_icon);
     } else {
         snprintf(icon_json, sizeof(icon_json),
                  "\"type\": \"Predefined\", \"parameters\": { \"icon\": \"download\" }");
@@ -153,7 +216,7 @@ static int send_toast(int user_id, const char *avatar_path,
              "    \"platformViews\": {\n"
              "      \"previewDisabled\": {\n"
              "        \"viewData\": {\n"
-             "          \"icon\": { \"type\": \"Predefined\", \"parameters\": { \"icon\": \"download\" } },\n"
+             "          \"icon\": { %s },\n"
              "          \"message\": { \"body\": \"%s\" }\n"
              "        }\n"
              "      }\n"
@@ -162,7 +225,7 @@ static int send_toast(int user_id, const char *avatar_path,
              "  \"createdDateTime\": \"%s\",\n"
              "  \"localNotificationId\": \"%s\"\n"
              "}",
-             icon_json, esc_bottom, esc_top, esc_bottom, timestamp, notif_id);
+             icon_json, esc_bottom, esc_top, icon_json, esc_bottom, timestamp, notif_id);
 
     return sceNotificationSend(user_id, true, payload);
 }
@@ -170,17 +233,20 @@ static int send_toast(int user_id, const char *avatar_path,
 int main(void) {
     int user_id = SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM;
     char username[SCE_USER_SERVICE_MAX_USER_NAME_LENGTH + 1];
-    char avatar_path[256];
+    char icon_path[256];
     char welcome_line[96];
     char id1[64];
     char id2[64];
     long ts = (long)time(NULL);
-    int has_avatar;
+    int has_icon;
     int rc1;
     int rc2;
 
     resolve_active_user(&user_id, username, sizeof(username));
-    has_avatar = resolve_user_avatar(user_id, avatar_path, sizeof(avatar_path));
+    has_icon = resolve_user_avatar(user_id, icon_path, sizeof(icon_path));
+    if (!has_icon) {
+        has_icon = write_fallback_profile_icon(icon_path, sizeof(icon_path));
+    }
 
     snprintf(welcome_line, sizeof(welcome_line), "Welcome, %s!", username);
     snprintf(id1, sizeof(id1), "ps5jb_welcome_1_%ld", ts);
@@ -189,7 +255,7 @@ int main(void) {
     sleep(WELCOME_INITIAL_DELAY_SEC);
 
     rc1 = send_toast(user_id,
-                     has_avatar ? avatar_path : NULL,
+                     has_icon ? icon_path : NULL,
                      "Your PS5 Is Successfully Jailbroken",
                      welcome_line,
                      id1);
@@ -197,7 +263,7 @@ int main(void) {
     sleep(WELCOME_NOTIFY_DELAY_SEC);
 
     rc2 = send_toast(SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM,
-                     NULL,
+                     has_icon ? icon_path : NULL,
                      "PS5 Jailbreak Enabled",
                      "Play Has No Limits Now",
                      id2);
