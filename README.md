@@ -87,6 +87,19 @@ PS5-JB-Welcome-Notify/
 - **[LightningMods](https://github.com/LightningMods)** &mdash; `InteractiveToastTemplateB` reference in `ps5-payload-sdk` samples
 - **[Edigax](https://github.com/Edigax)** &mdash; **PS5-JB-Welcome-Notify** payload sequence &amp; packaging
 
+---
+
+## Support My Work
+
+If this project helped you or saved you time, you can support ongoing development and hardware testing:
+
+| 🇮🇳 India | 🌍 International |
+| :---: | :---: |
+| <a href="https://buymeachai.ezee.li/Edigax"><img src="https://buymeachai.ezee.li/assets/images/buymeachai-button.png" height="44" alt="Buy Me A Chai (India)" /></a> | <a href="https://buymeacoffee.com/amithedigax"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="44" alt="Buy Me A Coffee (International)" /></a> |
+| **[Buy Me A Chai](https://buymeachai.ezee.li/Edigax)** &mdash; For Indian users | **[Buy Me A Coffee](https://buymeacoffee.com/amithedigax)** &mdash; For International users |
+
+---
+
 ## License
 
 Licensed under the **MIT License** &mdash; see [LICENSE](./LICENSE).
